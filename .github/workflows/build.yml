@@ -22,8 +22,17 @@ env:
   CACHE_SUFFIX: v1         # Increase to force new cache to be created
 
 jobs:
+  ci-approval:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: ecmwf/ci-infrastructure/actions/require-ci-approval@main
+
   ci:
     name: ci
+    needs: ci-approval
 
     strategy:
       fail-fast: false  # false: try to complete all jobs
@@ -335,9 +344,3 @@ jobs:
 
         echo "+ ecland --info"
         ecland --info
-
-#    - name: Codecov Upload
-#      if: steps.build-test.outputs.coverage_file
-#      uses: codecov/codecov-action@v2
-#      with:
-#        files: ${{ steps.build-test.outputs.coverage_file }}
