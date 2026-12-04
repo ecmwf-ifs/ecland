@@ -335,9 +335,3 @@ jobs:
 
         echo "+ ecland --info"
         ecland --info
-
-#    - name: Codecov Upload
-#      if: steps.build-test.outputs.coverage_file
-#      uses: codecov/codecov-action@v2
-#      with:
-#        files: ${{ steps.build-test.outputs.coverage_file }}
