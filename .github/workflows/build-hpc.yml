@@ -1,9 +1,9 @@
 name: build-hpc
 
-on:
-  # Trigger the workflow on all pull requests
-  pull_request: ~
+permissions:
+  contents: read
 
+on:
   # Allow workflow to be dispatched on demand
   workflow_dispatch: ~
 
@@ -17,8 +17,6 @@ env:
 jobs:
   ci-approval:
     runs-on: ubuntu-slim
-    permissions:
-      contents: read
     steps:
       - uses: ecmwf/ci-infrastructure/actions/require-ci-approval@main
 
