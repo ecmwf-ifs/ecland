@@ -267,7 +267,7 @@ jobs:
       id: buildcmake
       env:
         VERBOSE: 1
-      uses: ecmwf-actions/build-package@v2
+      uses: ecmwf/build-package@v2
       with:
         save_cache: false
         self_coverage: false
