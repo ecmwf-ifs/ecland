@@ -177,6 +177,14 @@ DO JL=KIDIA,KFDIA
       IF (JK < KLEVS_WB) THEN
 !          ACCOUNT for water correction on next level
         PWSA(JL,JK+1)=PWSA(JL,JK+1)+ZDWD*ZDI(JL,JK)*ZIDI(JL,JK+1)
+      ELSE
+!          Deepest layer: no layer below takes the deficit, so it used to be
+!          clipped away (water created). Carry it to sub-surface runoff, as
+!          the supersaturation excess ZRRRI below already is. PROD can become
+!          negative where evaporation exceeds what the column holds.
+        IF (YDSOIL%LEWBDEEPFIX) THEN
+          PROD(JL)=PROD(JL)+ZDI(JL,JK)*RHOH2O*ZDWD
+        ENDIF
       ENDIF
       ZRRRI(JL,JK)=MAX(0.0_JPRB,PWSA(JL,JK)-ZWSAT)
       

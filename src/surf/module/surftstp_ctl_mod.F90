@@ -537,7 +537,7 @@ LOGICAL         :: LEGLACIERMELT
 REAL(KIND=JPRB) :: ZCDAWZ(KLON,KLEVS)
 REAL(KIND=JPRB) :: ZSLRFLTI(KLON,KTILES)
 REAL(KIND=JPRD) :: ZTSPHY
-REAL(KIND=JPRB) :: ZHOH2O,ZSNPERT
+REAL(KIND=JPRB) :: ZHOH2O,ZSNPERT,ZSNTOTB
 REAL(KIND=JPRB) :: ZRSNM1M(KLON,KLEVSN)
 REAL(KIND=JPRB) :: ZEPSILON
 
@@ -546,7 +546,7 @@ REAL(KIND=JPHOOK) :: ZHOOK_HANDLE
 
 REAL(KIND=JPRD) :: ZTLICE(KLON),ZTLMNW(KLON),ZTLWML(KLON),&           
                    &ZTLBOT(KLON),ZTLSF(KLON),ZHLICE(KLON),ZHLML(KLON)
-REAL(KIND=JPRB) :: ZTSFCIN(KLON),ZTSFLIN(KLON),ZROFS(KLON)
+REAL(KIND=JPRB) :: ZTSFCIN(KLON),ZTSFLIN(KLON),ZROFS(KLON),ZSNFIRN(KLON),ZURBROF(KLON)
 
 INTEGER(KIND=JPIM) :: KLEVS_WB, ILEVM1_WB
 !     ------------------------------------------------------------------
@@ -691,6 +691,7 @@ ELSE
 
 ENDIF
 ZROFS(KIDIA:KFDIA)=0._JPRB
+ZSNFIRN(KIDIA:KFDIA)=0._JPRB
 
 
 !Snow is reset to 10000 mm as land-ice is introduced, to avoid large accumulations
@@ -707,11 +708,21 @@ DO JL=KIDIA,KFDIA
 ! Take care of permanent snow areas! 
 !reset to max allowed snow mass 1500.0  kg/m2 
   IF ( SUM(ZSN(JL,:)) >ZSNPERT ) THEN
+! The mass removed by the cap is real water leaving the snowpack. It is not
+! runoff: on an ice sheet it compacts to firn and ice and leaves by ice
+! dynamics (the v1.0 ZROFS runoff assignment was removed for this reason with
+! the glacier tile, ff35da6). It is kept as a snow-to-firn sink ZSNFIRN so
+! that the water budget closes, and is routed to surface runoff only if
+! LEWBCALVFIX is set. Taken as (mass before - mass after) so it equals the
+! mass actually removed.
+      ZSNTOTB = SUM(ZSN(JL,:))
       IF (KLMAX /= KLEVSN) THEN
         ZSN(JL,KLMAX)  = ZSNPERT - SUM(ZSN(JL,1:KLMAX-1)) - SUM(ZSN(JL,KLMAX+1:KLEVSN))  
       ELSE
         ZSN(JL,KLMAX)  = ZSNPERT - SUM(ZSN(JL,1:KLMAX-1))
       ENDIF
+      ZSNFIRN(JL) = ( ZSNTOTB - SUM(ZSN(JL,:)) ) * ZTSPHY
+      IF (YDSOIL%LEWBCALVFIX) ZROFS(JL) = ZSNFIRN(JL)
   ENDIF
 
 ENDDO
@@ -722,8 +733,15 @@ ENDDO
   ! CHANGE THROUGHFALL AT THE SURFACE (SRFWEXC_VG ACCOUNTS FOR ROF FROM SUB-URB LAYER)
   !   ROUGH ESTIMATE RUNOFF OF 0.3 - Drainage estimate will need to be revised or updated based on mapping
   ! Likely to be an underestimate - Paul & Meyer 2001 suggest 55% runoff on fully urban surfaces 
+! The throughfall removed here is water that has left the column: it never
+! reaches the soil, so it appears in neither the storage terms nor the runoff
+! terms of the water budget, and shows up as a residual in BUDGET_MASS_DDH.
+! Carry it to deep run-off (added to PROFD in 5.2, once PROFD is in rate
+! units) so the intercepted fraction leaves as drainage rather than vanishing.
+ZURBROF(KIDIA:KFDIA)=0.0_JPRB
 IF (LEURBAN) THEN
  DO JL=KIDIA,KFDIA
+  ZURBROF(JL)=0.3_JPRB*PFRTI(JL,10)*(ZTSFC(JL)+ZTSFL(JL))
   ZTSFC(JL)=ZTSFC(JL)*(1.0_JPRB-(0.3_JPRB*PFRTI(JL,10)))
   ZTSFL(JL)=ZTSFL(JL)*(1.0_JPRB-(0.3_JPRB*PFRTI(JL,10)))
  ENDDO
@@ -1061,6 +1079,10 @@ DO JL=KIDIA,KFDIA
   PFWEV(JL) =ZFWEL1(JL)+ZFWE234(JL)
   PROFS(JL) =PROFS(JL)*ZTSPHY
   PROFD(JL) =PROFD(JL)*ZTSPHY
+! Urban throughfall interception (2b): already a rate, so added after the
+! conversion above. Guarded on LEURBAN so that every configuration without
+! urban is provably untouched by this.
+  IF (LEURBAN) PROFD(JL)=PROFD(JL)+ZURBROF(JL)
   PTSDFL(JL)=-PTSDFL(JL)
   PMELT(JL) =ZMSN(JL)
 ENDDO
@@ -1071,7 +1093,13 @@ IF (YDSOIL%LEROLAKE) THEN
     IF ( .NOT. LDLAND(JL)  .AND. LDLAKE(JL) ) THEN
       PROFS(JL)=PROFS(JL)+ZRSFC(JL)+ZRSFL(JL)+ZSSFC(JL)+ZSSFL(JL)
     ENDIF
-    !* Add ice calving to surface runoff 
+  ENDDO
+ENDIF
+
+!*         5.3b optional: snow-cap overflow as surface runoff (LEWBCALVFIX)
+! Outside the LEROLAKE branch: an ice term must not depend on a lake switch.
+IF (YDSOIL%LEWBCALVFIX) THEN
+  DO JL=KIDIA,KFDIA
     PROFS(JL)=PROFS(JL)+ZROFS(JL)
   ENDDO
 ENDIF
@@ -1159,13 +1187,11 @@ DO JL=KIDIA,KFDIA
     ENDDO
     ZEVAP=ZEVAP !+ ZEINTTI(JL,3)-MAX(0._JPRB,(PFRTI(JL,3)*PEVAPTI(JL,3)))
     ZFLUX=PRSFC(JL)+PRSFL(JL)+PSSFC(JL)+PSSFL(JL)-PROFS(JL)-PROFD(JL)+ZEVAP
+! Snow-to-firn sink; already inside PROFS when LEWBCALVFIX is set.
+    IF (.NOT. YDSOIL%LEWBCALVFIX) ZFLUX=ZFLUX-ZSNFIRN(JL)
     ZRES=ZSTORAGE-ZFLUX
     ZWTRH=MAX(ZEPSILON,MAX(ABS(ZSTORAGE),ABS(ZFLUX))*ZEPSILON)
-    
-    if (ZEPSILON .ne. ZWTRH ) then
-      print*,ZEPSILON, ZWTRH
-      read(*,*)
-    endif 
+
     IF ( ABS(ZRES) > ZWTRH ) THEN
       write(*,'("DDH TWBAL:storage,flux,residual,threshold,EPSILON (kg/m2/s):",1X,I10,5(1X,E14.6E3))') &
             JL,ZSTORAGE,ZFLUX,ZRES,ZWTRH,ZEPSILON
