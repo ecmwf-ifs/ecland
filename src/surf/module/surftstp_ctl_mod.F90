@@ -537,7 +537,7 @@ LOGICAL         :: LEGLACIERMELT
 REAL(KIND=JPRB) :: ZCDAWZ(KLON,KLEVS)
 REAL(KIND=JPRB) :: ZSLRFLTI(KLON,KTILES)
 REAL(KIND=JPRD) :: ZTSPHY
-REAL(KIND=JPRB) :: ZHOH2O,ZSNPERT
+REAL(KIND=JPRB) :: ZHOH2O,ZSNPERT,ZSNTOTB
 REAL(KIND=JPRB) :: ZRSNM1M(KLON,KLEVSN)
 REAL(KIND=JPRB) :: ZEPSILON
 
@@ -546,7 +546,7 @@ REAL(KIND=JPHOOK) :: ZHOOK_HANDLE
 
 REAL(KIND=JPRD) :: ZTLICE(KLON),ZTLMNW(KLON),ZTLWML(KLON),&           
                    &ZTLBOT(KLON),ZTLSF(KLON),ZHLICE(KLON),ZHLML(KLON)
-REAL(KIND=JPRB) :: ZTSFCIN(KLON),ZTSFLIN(KLON),ZROFS(KLON)
+REAL(KIND=JPRB) :: ZTSFCIN(KLON),ZTSFLIN(KLON),ZROFS(KLON),ZSNFIRN(KLON)
 
 INTEGER(KIND=JPIM) :: KLEVS_WB, ILEVM1_WB
 !     ------------------------------------------------------------------
@@ -691,6 +691,7 @@ ELSE
 
 ENDIF
 ZROFS(KIDIA:KFDIA)=0._JPRB
+ZSNFIRN(KIDIA:KFDIA)=0._JPRB
 
 
 !Snow is reset to 10000 mm as land-ice is introduced, to avoid large accumulations
@@ -707,11 +708,21 @@ DO JL=KIDIA,KFDIA
 ! Take care of permanent snow areas! 
 !reset to max allowed snow mass 1500.0  kg/m2 
   IF ( SUM(ZSN(JL,:)) >ZSNPERT ) THEN
+! The mass removed by the cap is real water leaving the snowpack. It is not
+! runoff: on an ice sheet it compacts to firn and ice and leaves by ice
+! dynamics (the v1.0 ZROFS runoff assignment was removed for this reason with
+! the glacier tile, ff35da6). It is kept as a snow-to-firn sink ZSNFIRN so
+! that the water budget closes, and is routed to surface runoff only if
+! LEWBCALVFIX is set. Taken as (mass before - mass after) so it equals the
+! mass actually removed.
+      ZSNTOTB = SUM(ZSN(JL,:))
       IF (KLMAX /= KLEVSN) THEN
         ZSN(JL,KLMAX)  = ZSNPERT - SUM(ZSN(JL,1:KLMAX-1)) - SUM(ZSN(JL,KLMAX+1:KLEVSN))  
       ELSE
         ZSN(JL,KLMAX)  = ZSNPERT - SUM(ZSN(JL,1:KLMAX-1))
       ENDIF
+      ZSNFIRN(JL) = ( ZSNTOTB - SUM(ZSN(JL,:)) ) * ZTSPHY
+      IF (YDSOIL%LEWBCALVFIX) ZROFS(JL) = ZSNFIRN(JL)
   ENDIF
 
 ENDDO
@@ -1071,7 +1082,13 @@ IF (YDSOIL%LEROLAKE) THEN
     IF ( .NOT. LDLAND(JL)  .AND. LDLAKE(JL) ) THEN
       PROFS(JL)=PROFS(JL)+ZRSFC(JL)+ZRSFL(JL)+ZSSFC(JL)+ZSSFL(JL)
     ENDIF
-    !* Add ice calving to surface runoff 
+  ENDDO
+ENDIF
+
+!*         5.3b optional: snow-cap overflow as surface runoff (LEWBCALVFIX)
+! Outside the LEROLAKE branch: an ice term must not depend on a lake switch.
+IF (YDSOIL%LEWBCALVFIX) THEN
+  DO JL=KIDIA,KFDIA
     PROFS(JL)=PROFS(JL)+ZROFS(JL)
   ENDDO
 ENDIF
@@ -1159,6 +1176,8 @@ DO JL=KIDIA,KFDIA
     ENDDO
     ZEVAP=ZEVAP !+ ZEINTTI(JL,3)-MAX(0._JPRB,(PFRTI(JL,3)*PEVAPTI(JL,3)))
     ZFLUX=PRSFC(JL)+PRSFL(JL)+PSSFC(JL)+PSSFL(JL)-PROFS(JL)-PROFD(JL)+ZEVAP
+! Snow-to-firn sink; already inside PROFS when LEWBCALVFIX is set.
+    IF (.NOT. YDSOIL%LEWBCALVFIX) ZFLUX=ZFLUX-ZSNFIRN(JL)
     ZRES=ZSTORAGE-ZFLUX
     ZWTRH=MAX(ZEPSILON,MAX(ABS(ZSTORAGE),ABS(ZFLUX))*ZEPSILON)
 
