@@ -52,7 +52,7 @@ jobs:
               #SBATCH --mem=60GB
               #SBATCH --qos=np
             arch: ecmwf/hpc2020/intel/2023.2.0/hpcx-openmpi/2.9.0
-            build_options: ~
+            build_options: --with-fckit
 
           - name: ac-cpu nvhpc
             site: ac-batch
@@ -65,7 +65,7 @@ jobs:
               #SBATCH --mem=60GB
               #SBATCH --qos=np
             arch: ecmwf/hpc2020/nvhpc/24.5/hpcx-openmpi/2.17.1
-            build_options: ~
+            build_options: --with-fckit
 
           - name: ac-gpu nvhpc
             site: ac-batch
@@ -79,7 +79,7 @@ jobs:
               #SBATCH --gres=gpu:1
               #SBATCH --qos=dg
             arch: ecmwf/hpc2020/nvhpc/24.5/hpcx-openmpi/2.17.1
-            build_options: --with-loki --loki-mode=scc --with-acc --with-static-linking
+            build_options: --with-fckit --with-loki --loki-mode=scc --with-acc --with-static-linking
 
     steps:
       - uses: ecmwf/reusable-workflows/ci-hpc-generic@v2
